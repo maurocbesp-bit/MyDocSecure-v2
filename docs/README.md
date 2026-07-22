@@ -14,7 +14,7 @@ Esta pasta organiza todo o conhecimento técnico, de negócio e operacional em s
 | `01-business` | Regras de negócio, multi-tenant, usuários, documentos, solicitações, workflows e notificações |
 | `02-architecture` | Arquitetura do sistema: monorepo, banco de dados, backend, frontend, autenticação e storage |
 | `03-development` | Regras de desenvolvimento, Git, testes e contribuição |
-| `04-ai` | Diretrizes para agentes de IA, fluxo de trabalho, prompts e manifesto do Swarm K3 |
+| `04-ai` | Diretrizes para agentes de IA, fluxo de trabalho, prompts, manifesto do Swarm K3 e prompt de segurança |
 
 ## Por onde começar
 
