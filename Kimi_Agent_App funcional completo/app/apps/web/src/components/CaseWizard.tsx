@@ -1,16 +1,18 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, FileText, Plus, Search, Trash2, UserPlus, Users } from "lucide-react";
 import { createCaseAction } from "@/server/actions/cases";
 import { useT } from "./I18nProvider";
+import { createLocalTemplateStorage, type StoredTemplate } from "@/lib/templateStorage";
 
 export interface WizardTemplate {
   id: string;
   name: string;
   description: string;
   items: string[];
+  createdAt: string;
 }
 
 export interface WizardClient {
@@ -20,10 +22,12 @@ export interface WizardClient {
 }
 
 export function CaseWizard({
-  templates,
+  companyId,
+  templates: serverTemplates,
   clients,
   defaultDueDays,
 }: {
+  companyId: string;
   templates: WizardTemplate[];
   clients: WizardClient[];
   defaultDueDays: number;
@@ -34,7 +38,7 @@ export function CaseWizard({
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
-  const [templateId, setTemplateId] = useState<string | null>(null);
+  const [templateId, setTemplateId] = useState<string | null | undefined>(undefined);
   const [clientId, setClientId] = useState<string | null>(null);
   const [newClient, setNewClient] = useState({ name: "", email: "", phone: "" });
   const [clientMode, setClientMode] = useState<"existing" | "new">("existing");
@@ -46,15 +50,71 @@ export function CaseWizard({
   const [items, setItems] = useState<string[]>([]);
   const [newItem, setNewItem] = useState("");
 
+  const storage = useMemo(() => createLocalTemplateStorage(companyId), [companyId]);
+  const [inlineTemplates, setInlineTemplates] = useState<StoredTemplate[]>([]);
+  const [showInlineForm, setShowInlineForm] = useState(false);
+  const [inlineName, setInlineName] = useState("");
+  const [inlineDescription, setInlineDescription] = useState("");
+  const [inlineItems, setInlineItems] = useState<string[]>([""]);
+  const [inlineSaved, setInlineSaved] = useState(false);
+
+  useEffect(() => {
+    const loaded = storage.list();
+    setInlineTemplates(loaded);
+    if (serverTemplates.length === 0 && loaded.length === 0) {
+      setShowInlineForm(true);
+    }
+  }, [storage, serverTemplates.length]);
+
+  // Garante que, ao chegar no step 3, os documentos do template selecionado
+  // estejam carregados — funciona tanto para templates do banco quanto inline.
+  useEffect(() => {
+    if (step !== 3) return;
+    if (templateId === undefined || templateId === null) return;
+    if (items.length > 0) return;
+
+    const tpl = resolveTemplate(templateId);
+    if (tpl) {
+      setItems(tpl.items);
+      if (!title) setTitle(tpl.name);
+    }
+  }, [step, templateId, items.length, title]);
+
+  const templates: WizardTemplate[] = useMemo(() => {
+    const combined = [
+      ...serverTemplates.map((t) => ({ ...t, createdAt: t.createdAt ?? new Date(0).toISOString() })),
+      ...inlineTemplates.map((t) => ({ id: t.id, name: t.name, description: t.description, items: t.items, createdAt: t.createdAt })),
+    ];
+    combined.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    return combined;
+  }, [serverTemplates, inlineTemplates]);
+
   const filteredClients = useMemo(() => {
     const q = clientQuery.trim().toLowerCase();
     if (!q) return clients;
     return clients.filter((c) => c.name.toLowerCase().includes(q) || c.email.toLowerCase().includes(q));
   }, [clients, clientQuery]);
 
+  const resolveTemplate = (id: string | null): WizardTemplate | null => {
+    if (id === null) return null;
+    const server = serverTemplates.find((t) => t.id === id);
+    if (server) return server;
+    const inline = storage.findById(id);
+    if (inline) {
+      return {
+        id: inline.id,
+        name: inline.name,
+        description: inline.description,
+        items: inline.items,
+        createdAt: inline.createdAt,
+      };
+    }
+    return null;
+  };
+
   const selectTemplate = (id: string | null) => {
     setTemplateId(id);
-    const tpl = templates.find((x) => x.id === id);
+    const tpl = resolveTemplate(id);
     if (tpl) {
       setItems(tpl.items);
       setTitle(tpl.name);
@@ -62,6 +122,48 @@ export function CaseWizard({
       setItems([]);
       setTitle("");
     }
+  };
+
+  const addInlineItem = () => {
+    if (inlineItems.length < 20) {
+      setInlineItems((prev) => [...prev, ""]);
+    }
+  };
+
+  const updateInlineItem = (index: number, value: string) => {
+    setInlineItems((prev) => prev.map((item, i) => (i === index ? value : item)));
+  };
+
+  const removeInlineItem = (index: number) => {
+    setInlineItems((prev) => {
+      const next = prev.filter((_, i) => i !== index);
+      return next.length > 0 ? next : [""];
+    });
+  };
+
+  const saveInlineTemplate = () => {
+    const name = inlineName.trim();
+    const cleanedItems = inlineItems.map((i) => i.trim()).filter((i) => i.length >= 2);
+    if (name.length < 2 || cleanedItems.length === 0) return;
+
+    const stored = storage.save({
+      name,
+      description: inlineDescription.trim(),
+      items: cleanedItems,
+    });
+
+    setInlineTemplates((prev) => [stored, ...prev]);
+    setInlineName("");
+    setInlineDescription("");
+    setInlineItems([""]);
+    setShowInlineForm(false);
+    setInlineSaved(true);
+    setTimeout(() => setInlineSaved(false), 3000);
+
+    // Seleciona automaticamente o novo template usando os dados recém-criados.
+    setTemplateId(stored.id);
+    setTitle(stored.name);
+    setItems(stored.items);
   };
 
   const step2Valid =
@@ -82,8 +184,14 @@ export function CaseWizard({
   const submit = () => {
     setError(null);
     startTransition(async () => {
+      // Plantillas inline vivem só no localStorage; enviar seu ID causaria FK violation.
+      // En ese caso creamos el caso con template_id = NULL y copiamos los documentos.
+      const isInlineTemplate =
+        templateId !== undefined && templateId !== null && !serverTemplates.some((t) => t.id === templateId);
+      const resolvedTemplateId = isInlineTemplate ? null : (templateId ?? null);
+
       const result = await createCaseAction({
-        templateId,
+        templateId: resolvedTemplateId,
         clientId: clientMode === "existing" ? clientId : null,
         newClient: clientMode === "new" ? newClient : null,
         title: title.trim(),
@@ -132,6 +240,12 @@ export function CaseWizard({
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{t("wizard.step1.title")}</h1>
           <p className="mt-1.5 text-sm text-slate-500">{t("wizard.step1.subtitle")}</p>
 
+          {inlineSaved && (
+            <p role="status" className="mt-4 rounded-mdl bg-success-50 px-4 py-3 text-sm text-success">
+              Plantilla creada y seleccionada
+            </p>
+          )}
+
           <div className="mt-6 space-y-3">
             <button
               type="button"
@@ -149,31 +263,143 @@ export function CaseWizard({
               </div>
             </button>
 
-            {templates.map((tpl) => (
+            {templates.length > 0 && (
+              <>
+                <p className="pt-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                  Plantillas guardadas
+                </p>
+                {templates.map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => selectTemplate(tpl.id)}
+                    className={`card flex w-full items-center gap-4 p-5 text-left transition-shadow hover:shadow-lift ${
+                      templateId === tpl.id ? "ring-2 ring-primary-600" : ""
+                    }`}
+                  >
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-50">
+                      <FileText className="h-5 w-5 text-primary-600" aria-hidden />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium text-slate-900">{tpl.name}</p>
+                      {tpl.description && <p className="truncate text-sm text-slate-400">{tpl.description}</p>}
+                    </div>
+                    <span className="badge bg-slate-100 text-slate-500">
+                      {tpl.items.length} {t("wizard.step1.documents")}
+                    </span>
+                  </button>
+                ))}
+              </>
+            )}
+          </div>
+
+          <div className="mt-8">
+            {!showInlineForm && (
               <button
-                key={tpl.id}
                 type="button"
-                onClick={() => selectTemplate(tpl.id)}
-                className={`card flex w-full items-center gap-4 p-5 text-left transition-shadow hover:shadow-lift ${
-                  templateId === tpl.id ? "ring-2 ring-primary-600" : ""
-                }`}
+                onClick={() => setShowInlineForm(true)}
+                className="btn btn-secondary w-full"
               >
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-50">
-                  <FileText className="h-5 w-5 text-primary-600" aria-hidden />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium text-slate-900">{tpl.name}</p>
-                  {tpl.description && <p className="truncate text-sm text-slate-400">{tpl.description}</p>}
-                </div>
-                <span className="badge bg-slate-100 text-slate-500">
-                  {tpl.items.length} {t("wizard.step1.documents")}
-                </span>
+                <Plus className="h-4.5 w-4.5" aria-hidden />
+                Crear nueva plantilla
               </button>
-            ))}
+            )}
+
+            {showInlineForm && (
+              <div className="card space-y-4 p-5">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Crear nueva plantilla</p>
+                <div>
+                  <label htmlFor="tpl-name" className="label">
+                    Nombre de la plantilla <span className="text-danger">*</span>
+                  </label>
+                  <input
+                    id="tpl-name"
+                    className="input"
+                    value={inlineName}
+                    onChange={(e) => setInlineName(e.target.value)}
+                    placeholder="Ej: Alta de autónomo"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="tpl-desc" className="label">
+                    Descripción <span className="text-slate-400">(opcional)</span>
+                  </label>
+                  <textarea
+                    id="tpl-desc"
+                    rows={2}
+                    className="input min-h-[72px] resize-y"
+                    value={inlineDescription}
+                    onChange={(e) => setInlineDescription(e.target.value)}
+                    placeholder="Describe para qué sirve esta plantilla"
+                  />
+                </div>
+                <div>
+                  <span className="label">Documentos a solicitar</span>
+                  <ul className="space-y-2">
+                    {inlineItems.map((item, idx) => (
+                      <li key={idx} className="flex items-center gap-2">
+                        <span className="text-sm text-slate-400">{idx + 1}.</span>
+                        <input
+                          className="input"
+                          value={item}
+                          onChange={(e) => updateInlineItem(idx, e.target.value)}
+                          placeholder="Nombre del documento"
+                        />
+                        <button
+                          type="button"
+                          aria-label={t("common.delete")}
+                          onClick={() => removeInlineItem(idx)}
+                          className="text-slate-400 hover:text-danger"
+                          disabled={inlineItems.length <= 1}
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  {inlineItems.length < 20 && (
+                    <button type="button" className="btn btn-secondary mt-2" onClick={addInlineItem}>
+                      <Plus className="h-4.5 w-4.5" aria-hidden />
+                      Añadir documento
+                    </button>
+                  )}
+                </div>
+                <div className="flex gap-3 pt-2">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => {
+                      setShowInlineForm(false);
+                      setInlineName("");
+                      setInlineDescription("");
+                      setInlineItems([""]);
+                    }}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={
+                      inlineName.trim().length < 2 ||
+                      inlineItems.map((i) => i.trim()).filter((i) => i.length >= 2).length === 0
+                    }
+                    onClick={saveInlineTemplate}
+                  >
+                    Guardar plantilla
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="mt-8 flex justify-end">
-            <button type="button" className="btn-primary" onClick={() => setStep(2)}>
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={templateId === undefined}
+              onClick={() => setStep(2)}
+            >
               {t("common.next")}
               <ArrowRight className="h-4.5 w-4.5" aria-hidden />
             </button>

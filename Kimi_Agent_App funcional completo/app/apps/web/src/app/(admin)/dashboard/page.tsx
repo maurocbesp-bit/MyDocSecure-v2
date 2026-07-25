@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { and, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
-import { FilePlus2, UserPlus, FileStack, Clock, UploadCloud, FolderCheck, Building2 } from "lucide-react";
+import { FilePlus2, UserPlus, Clock, UploadCloud, FolderCheck, Building2 } from "lucide-react";
 import {
   getDb,
   cases,
@@ -236,10 +236,6 @@ export default async function DashboardPage() {
             <Link href="/clients/new" className="btn-secondary w-full">
               <UserPlus className="h-4.5 w-4.5" aria-hidden />
               {t("dashboard.newClient")}
-            </Link>
-            <Link href="/templates" className="btn-secondary w-full">
-              <FileStack className="h-4.5 w-4.5" aria-hidden />
-              {t("dashboard.newTemplate")}
             </Link>
           </div>
 

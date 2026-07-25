@@ -31,11 +31,13 @@ export default async function NewCasePage() {
 
   return (
     <CaseWizard
+      companyId={companyId}
       templates={tpls.map((tpl) => ({
         id: tpl.id,
         name: tpl.name,
         description: tpl.description,
         items: tplItems.filter((i) => i.templateId === tpl.id).map((i) => i.title),
+        createdAt: tpl.createdAt.toISOString(),
       }))}
       clients={clientRows.map((c) => ({ id: c.id, name: c.name, email: c.email }))}
       defaultDueDays={company?.defaultDueDays ?? 15}
