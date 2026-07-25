@@ -1,0 +1,1 @@
+ALTER TABLE "portal_tokens" ADD COLUMN "token_enc" text NOT NULL;
