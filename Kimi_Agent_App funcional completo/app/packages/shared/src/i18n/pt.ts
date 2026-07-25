@@ -213,6 +213,11 @@ export const pt: Record<string, string> = {
   "templates.itemsHint": "Um documento por linha",
   "templates.created": "Modelo criado.",
   "templates.documents": "documentos",
+  "templates.source.server": "Sistema",
+  "templates.source.inline": "Criada aqui",
+  "templates.useInCase": "Usar em novo caso",
+  "templates.deleteConfirm": "Tem certeza de que deseja excluir este modelo? Esta ação não pode ser desfeita.",
+  "common.more": "mais",
 
   // Equipe
   "team.title": "Equipe",

@@ -203,6 +203,11 @@ export const es: Record<keyof typeof pt, string> = {
   "templates.itemsHint": "Un documento por línea",
   "templates.created": "Plantilla creada.",
   "templates.documents": "documentos",
+  "templates.source.server": "Sistema",
+  "templates.source.inline": "Creada aquí",
+  "templates.useInCase": "Usar en nuevo caso",
+  "templates.deleteConfirm": "¿Estás seguro de que deseas eliminar esta plantilla? Esta acción no se puede deshacer.",
+  "common.more": "más",
 
   "team.title": "Equipo",
   "team.invite": "Añadir miembro",

@@ -201,6 +201,11 @@ export const en: Record<keyof typeof pt, string> = {
   "templates.itemsHint": "One document per line",
   "templates.created": "Template created.",
   "templates.documents": "documents",
+  "templates.source.server": "System",
+  "templates.source.inline": "Created here",
+  "templates.useInCase": "Use in new case",
+  "templates.deleteConfirm": "Are you sure you want to delete this template? This action cannot be undone.",
+  "common.more": "more",
 
   "team.title": "Team",
   "team.invite": "Add member",
